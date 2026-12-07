@@ -1,0 +1,13 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/mcp.schema.json",
+  "mcpServers": {
+    "newsmesis": {
+      "type": "streamable-http",
+      "url": "https://newsmesis.com/mcp"
+    },
+    "newsmesis-docs": {
+      "type": "streamable-http",
+      "url": "https://newsmesis.com/docs/mcp"
+    }
+  }
+}

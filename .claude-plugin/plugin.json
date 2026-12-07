@@ -1,0 +1,33 @@
+{
+  "name": "newsmesis",
+  "version": "0.1.0",
+  "description": "Verified Silicon Valley tech news for Claude Code: skills plus the Newsmesis and Newsmesis Docs MCP servers.",
+  "author": {
+    "name": "Newsmesis",
+    "url": "https://newsmesis.com"
+  },
+  "homepage": "https://newsmesis.com/en/developers",
+  "repository": "https://github.com/newsmesis/agent-kit",
+  "license": "MIT",
+  "keywords": [
+    "news",
+    "tech-news",
+    "fact-check",
+    "mcp",
+    "newsmesis"
+  ],
+  "skills": "./skills",
+  "mcpServers": {
+    "newsmesis": {
+      "type": "http",
+      "url": "https://newsmesis.com/mcp"
+    },
+    "newsmesis-docs": {
+      "type": "http",
+      "url": "https://newsmesis.com/docs/mcp"
+    }
+  },
+  "privacyPolicyUrl": "https://newsmesis.com/en/privacy",
+  "termsOfServiceUrl": "https://newsmesis.com/en/terms",
+  "documentationUrl": "https://newsmesis.com/en/developers"
+}
