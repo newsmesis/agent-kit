@@ -1,0 +1,28 @@
+{
+  "name": "newsmesis-mcp",
+  "version": "0.1.0",
+  "mcpName": "com.newsmesis/news",
+  "description": "Local stdio MCP server for Newsmesis: search, list and read verified Silicon Valley tech news with per-claim verdicts.",
+  "keywords": ["mcp", "model-context-protocol", "mcp-server", "newsmesis", "news", "tech-news", "fact-check", "ai-agents"],
+  "homepage": "https://newsmesis.com/en/developers",
+  "repository": { "type": "git", "url": "git+https://github.com/newsmesis/agent-kit.git", "directory": "packages/mcp" },
+  "bugs": { "url": "https://github.com/newsmesis/agent-kit/issues" },
+  "license": "MIT",
+  "author": "Newsmesis",
+  "type": "module",
+  "bin": { "newsmesis-mcp": "./dist/bin.js" },
+  "main": "./dist/server.js",
+  "types": "./dist/server.d.ts",
+  "exports": {
+    ".": { "types": "./dist/server.d.ts", "import": "./dist/server.js", "default": "./dist/server.js" },
+    "./package.json": "./package.json"
+  },
+  "files": ["dist", "README.md", "LICENSE"],
+  "engines": { "node": ">=20" },
+  "publishConfig": { "access": "public" },
+  "scripts": { "build": "tsc -b" },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.32.2",
+    "newsmesis": "^0.1.0"
+  }
+}
