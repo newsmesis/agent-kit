@@ -10,8 +10,6 @@
     "noImplicitOverride": true,
     "exactOptionalPropertyTypes": false,
     "declaration": true,
-    "declarationMap": true,
-    "sourceMap": true,
     "composite": true,
     "skipLibCheck": true,
     "esModuleInterop": true,
