@@ -83,6 +83,15 @@ export async function run(argv: string[], io: RunIo): Promise<number> {
       ...(token ? { accessToken: token } : {}),
       ...(io.fetch ? { fetch: io.fetch } : {}),
     });
+    // A cursor only fits the query and desk it was issued for, so the printed command repeats every flag.
+    const nextPage = (commandLine: string, cursor: string): string =>
+      [
+        `\nNext page: ${commandLine}`,
+        ...(desk ? [`--desk ${desk}`] : []),
+        ...(limit !== undefined ? [`--limit ${limit}`] : []),
+        ...(values["base-url"] ? [`--base-url ${shellQuote(values["base-url"])}`] : []),
+        `--cursor ${shellQuote(cursor)}\n`,
+      ].join(" ");
     const opts = { ...(desk ? { desk } : {}), ...(limit !== undefined ? { limit } : {}), ...(values.cursor ? { cursor: values.cursor } : {}) };
 
     if (command === "search") {
@@ -93,7 +102,7 @@ export async function run(argv: string[], io: RunIo): Promise<number> {
         io.stdout(`${JSON.stringify({ results: page.results.map((r) => r.raw), nextCursor: page.nextCursor }, null, 2)}\n`);
       } else {
         io.stdout(formatSummaries(page.results));
-        if (page.nextCursor) io.stdout(`\nNext page: newsmesis search ${JSON.stringify(query)} --cursor ${page.nextCursor}\n`);
+        if (page.nextCursor) io.stdout(nextPage(`newsmesis search ${shellQuote(query)}`, page.nextCursor));
       }
       return 0;
     }
@@ -103,7 +112,7 @@ export async function run(argv: string[], io: RunIo): Promise<number> {
         io.stdout(`${JSON.stringify(res, null, 2)}\n`);
       } else {
         io.stdout(formatSummaries(res.results));
-        if (res.nextCursor) io.stdout(`\nNext page: newsmesis latest --cursor ${res.nextCursor}\n`);
+        if (res.nextCursor) io.stdout(nextPage("newsmesis latest", res.nextCursor));
       }
       return 0;
     }
@@ -126,6 +135,12 @@ export async function run(argv: string[], io: RunIo): Promise<number> {
     }
     throw e;
   }
+}
+
+/** The value as one shell word. Double quotes also work in cmd.exe, so single quotes are kept for text a POSIX shell would expand. */
+function shellQuote(value: string): string {
+  if (/^[\w@%+=:,./-]+$/.test(value)) return value;
+  return /[$`"\\!]/.test(value) ? `'${value.replaceAll("'", `'\\''`)}'` : `"${value}"`;
 }
 
 function parseDesk(value: string | undefined): Desk | undefined {

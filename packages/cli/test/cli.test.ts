@@ -1,3 +1,5 @@
+import { spawn } from "node:child_process";
+import { fileURLToPath } from "node:url";
 import { describe, expect, it, vi } from "vitest";
 import { run } from "../src/main.js";
 
@@ -87,9 +89,15 @@ describe("newsmesis CLI", () => {
     expect(h.out()).toContain("1. Nvidia halts shipments");
     expect(h.out()).toContain("https://newsmesis.com/en/story/nvidia-halts");
     expect(h.out()).toContain("1 confirmed, 3 unconfirmed, 0 refuted");
-    expect(h.out()).toContain('Next page: newsmesis search "nvidia shipments" --cursor CUR1');
+    expect(h.out()).toContain('Next page: newsmesis search "nvidia shipments" --desk chips --limit 3 --cursor CUR1');
     const sent = JSON.parse(String((fetchFn as unknown as { mock: { calls: [string, RequestInit][] } }).mock.calls[0]![1].body));
     expect(sent.query).toEqual({ text: "nvidia shipments", desk: "chips", limit: 3 });
+  });
+
+  it("the next-page hint survives a shell: expansions stay literal and --base-url is repeated", async () => {
+    const h = harness(fetchOf(json({ results: [article], next_cursor: "C" })));
+    expect(await run(["search", "what's $NVDA", "--base-url", "http://localhost:3000"], h.io)).toBe(0);
+    expect(h.out()).toContain(`Next page: newsmesis search 'what'\\''s $NVDA' --base-url http://localhost:3000 --cursor C\n`);
   });
 
   it("search --json prints parseable JSON", async () => {
@@ -111,7 +119,8 @@ describe("newsmesis CLI", () => {
     const h = harness(fetchFn);
     expect(await run(["latest", "--desk", "chips", "--cursor", "N1"], h.io)).toBe(0);
     expect(h.out()).toContain("TSMC adds $100 billion");
-    expect(h.out()).toContain("Next page: newsmesis latest --cursor N2");
+    // The server refuses a cursor without the desk it was issued for, so the hint must carry it.
+    expect(h.out()).toContain("Next page: newsmesis latest --desk chips --cursor N2");
     const body = JSON.parse(String((fetchFn as unknown as { mock: { calls: [string, RequestInit][] } }).mock.calls[0]![1].body));
     expect(body.params).toEqual({ name: "latest_stories", arguments: { desk: "chips", cursor: "N1" } });
   });
@@ -141,6 +150,17 @@ describe("newsmesis CLI", () => {
     expect(h.err()).toContain("No published Newsmesis story");
     expect(h.err()).toContain("NOT_FOUND");
   });
+
+  it("the built binary survives a reader that closes the pipe early", async () => {
+    const bin = fileURLToPath(new URL("../dist/bin.js", import.meta.url)); // `npm test` builds first
+    const child = spawn(process.execPath, [bin, "--help"]);
+    let stderr = "";
+    child.stderr.on("data", (chunk) => (stderr += chunk));
+    child.stdout.destroy();
+    const code = await new Promise((resolve) => child.on("close", resolve));
+    expect(stderr).toBe("");
+    expect(code).toBe(0);
+  }, 30_000);
 
   it("uses NEWSMESIS_ACCESS_TOKEN and NEWSMESIS_BASE_URL from the environment", async () => {
     const fetchFn = fetchOf(json({ results: [article] }));
