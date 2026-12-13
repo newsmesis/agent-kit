@@ -15,9 +15,14 @@ import type {
 } from "./types.js";
 
 export const DEFAULT_BASE_URL = "https://newsmesis.com";
-/** Major version of the public agent API this client targets. Sent as the `API-Version` header. */
+/**
+ * Major version of the public agent API this client targets. Sent as the `API-Version` header on `/ask`,
+ * the path that reads it. `/mcp` is versioned by `MCP-Protocol-Version`, and its CORS preflight does not
+ * allow `API-Version`: sending it there makes every MCP call fail in a browser.
+ */
 export const API_VERSION = "1";
 const MCP_PROTOCOL_VERSION = "2025-11-25";
+const DEFAULT_TIMEOUT_MS = 30_000;
 
 type Json = Record<string, unknown>;
 
@@ -29,14 +34,69 @@ function str(v: unknown): string | null {
   return typeof v === "string" ? v : null;
 }
 
-function defaultSleep(ms: number): Promise<void> {
-  return new Promise((resolve) => setTimeout(resolve, ms));
+/** Resolves after `ms`, or rejects with the signal's reason as soon as it aborts. */
+function defaultSleep(ms: number, signal?: AbortSignal): Promise<void> {
+  return new Promise((resolve, reject) => {
+    if (signal?.aborted) return reject(signal.reason);
+    const onAbort = () => {
+      clearTimeout(timer);
+      reject(signal?.reason);
+    };
+    const timer = setTimeout(() => {
+      signal?.removeEventListener("abort", onAbort);
+      resolve();
+    }, ms);
+    signal?.addEventListener("abort", onAbort, { once: true });
+  });
 }
 
 /** Last path segment of a story URL, or the input if it is already a slug. */
 export function slugFromUrl(urlOrSlug: string): string {
   const m = /\/story\/([^/?#]+?)(?:\.md)?(?:[/?#]|$)/.exec(urlOrSlug);
-  return m?.[1] ? decodeURIComponent(m[1]) : urlOrSlug;
+  if (!m?.[1]) return urlOrSlug;
+  try {
+    return decodeURIComponent(m[1]);
+  } catch {
+    return m[1]; // a stray "%" is not an escape
+  }
+}
+
+interface HttpReply {
+  status: number;
+  ok: boolean;
+  headers: Headers;
+  text: string;
+}
+
+/**
+ * One HTTP exchange, body included, under one timeout. Rejects with the caller's abort reason when
+ * `signal` aborted, and with a `NewsmesisError` (`TIMEOUT` or `NETWORK_ERROR`, status 0) otherwise.
+ * The body is read here because a connection can also drop, stall or be cancelled after the headers.
+ */
+async function exchange(doFetch: typeof fetch, url: string, init: RequestInit, timeoutMs: number, signal?: AbortSignal | null): Promise<HttpReply> {
+  if (signal?.aborted) throw signal.reason;
+  const controller = new AbortController();
+  let timedOut = false;
+  const timer =
+    timeoutMs > 0
+      ? setTimeout(() => {
+          timedOut = true;
+          controller.abort();
+        }, timeoutMs)
+      : undefined;
+  const onAbort = () => controller.abort(signal?.reason);
+  signal?.addEventListener("abort", onAbort, { once: true });
+  try {
+    const res = await doFetch(url, { ...init, signal: controller.signal });
+    return { status: res.status, ok: res.ok, headers: res.headers, text: await res.text() };
+  } catch (cause) {
+    if (signal?.aborted) throw signal.reason;
+    if (timedOut) throw new NewsmesisError(`No complete answer from ${url} within ${timeoutMs} ms`, { code: "TIMEOUT", cause });
+    throw new NewsmesisError(`Network error calling ${url}: ${cause instanceof Error ? cause.message : String(cause)}`, { code: "NETWORK_ERROR", cause });
+  } finally {
+    clearTimeout(timer);
+    signal?.removeEventListener("abort", onAbort);
+  }
 }
 
 function toAskResult(item: unknown): AskResult | null {
@@ -88,7 +148,8 @@ export class Newsmesis {
   private readonly fetchImpl: typeof fetch;
   private readonly maxRetries: number;
   private readonly maxWaitMs: number;
-  private readonly sleep: (ms: number) => Promise<void>;
+  private readonly timeoutMs: number;
+  private readonly sleep: (ms: number, signal?: AbortSignal) => Promise<void>;
   private rpcId = 0;
 
   constructor(options: NewsmesisOptions = {}) {
@@ -97,6 +158,7 @@ export class Newsmesis {
     this.fetchImpl = options.fetch ?? ((...args) => globalThis.fetch(...args));
     this.maxRetries = options.retry?.maxRetries ?? 2;
     this.maxWaitMs = options.retry?.maxWaitMs ?? 10_000;
+    this.timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
     this.sleep = options.sleep ?? defaultSleep;
   }
 
@@ -112,6 +174,9 @@ export class Newsmesis {
     fetch?: typeof fetch;
     /** `basic` (default) sends HTTP Basic; `post` sends the credentials in the form body. */
     clientAuthentication?: "basic" | "post";
+    /** Longest wait for the complete answer, in milliseconds. Default 30000. 0 disables it. */
+    timeoutMs?: number;
+    signal?: AbortSignal;
   }): Promise<TokenResponse> {
     const base = (options.baseUrl ?? DEFAULT_BASE_URL).replace(/\/+$/, "");
     const doFetch = options.fetch ?? ((...args: Parameters<typeof fetch>) => globalThis.fetch(...args));
@@ -124,11 +189,17 @@ export class Newsmesis {
       form.set("client_id", options.clientId);
       form.set("client_secret", options.clientSecret);
     } else {
-      const basic = Buffer.from(`${encodeURIComponent(options.clientId)}:${encodeURIComponent(options.clientSecret)}`);
-      headers.authorization = `Basic ${basic.toString("base64")}`;
+      // encodeURIComponent output is ASCII, so btoa is safe; unlike Buffer it exists in every runtime with fetch.
+      headers.authorization = `Basic ${btoa(`${encodeURIComponent(options.clientId)}:${encodeURIComponent(options.clientSecret)}`)}`;
     }
-    const res = await doFetch(`${base}/oauth/token`, { method: "POST", headers, body: form.toString() });
-    const body: unknown = await res.json().catch(() => undefined);
+    const res = await exchange(
+      doFetch,
+      `${base}/oauth/token`,
+      { method: "POST", headers, body: form.toString() },
+      options.timeoutMs ?? DEFAULT_TIMEOUT_MS,
+      options.signal,
+    );
+    const body = parseBody(res.text, res.headers.get("content-type"));
     if (!res.ok || !isRecord(body) || typeof body.access_token !== "string") {
       const err = isRecord(body) ? body : {};
       throw new NewsmesisError(
@@ -157,7 +228,7 @@ export class Newsmesis {
     if (options.cursor) q.cursor = options.cursor;
     const { body, rateLimit } = await this.send("/ask", {
       method: "POST",
-      headers: { "content-type": "application/json", accept: "application/json" },
+      headers: { "content-type": "application/json", accept: "application/json", "api-version": API_VERSION },
       body: JSON.stringify({ query: q }),
       ...(options.signal ? { signal: options.signal } : {}),
     });
@@ -271,21 +342,13 @@ export class Newsmesis {
 
   private async send(path: string, init: RequestInit): Promise<{ body: unknown; rateLimit: RateLimitInfo | undefined }> {
     const url = `${this.baseUrl}${path}`;
+    const { signal, ...rest } = init;
     for (let attempt = 0; ; attempt += 1) {
-      const headers = { ...(init.headers as Record<string, string>), "api-version": API_VERSION, ...(await this.authHeader()) };
-      let res: Response;
-      try {
-        res = await this.fetchImpl(url, { ...init, headers });
-      } catch (cause) {
-        if (cause instanceof Error && cause.name === "AbortError") throw cause;
-        throw new NewsmesisError(`Network error calling ${url}: ${cause instanceof Error ? cause.message : String(cause)}`, {
-          code: "NETWORK_ERROR",
-        });
-      }
+      const headers = { ...(init.headers as Record<string, string>), ...(await this.authHeader()) };
+      const res = await exchange(this.fetchImpl, url, { ...rest, headers }, this.timeoutMs, signal);
       const rateLimit = parseRateLimit(res.headers);
       if (rateLimit) this.lastRateLimit = rateLimit;
-      const text = await res.text();
-      const body = parseBody(text, res.headers.get("content-type"));
+      const body = parseBody(res.text, res.headers.get("content-type"));
       if (res.ok) return { body, rateLimit };
 
       const rl = rateLimit ? { rateLimit } : {};
@@ -293,7 +356,7 @@ export class Newsmesis {
         const retryAfter = parseRetryAfter(res.headers.get("retry-after")) ?? rateLimit?.resetSeconds;
         const waitMs = (retryAfter ?? 1) * 1000;
         if (attempt < this.maxRetries && waitMs <= this.maxWaitMs) {
-          await this.sleep(waitMs);
+          await (signal ? this.sleep(waitMs, signal) : this.sleep(waitMs));
           continue;
         }
         throw new NewsmesisError("Rate limited by Newsmesis" + (retryAfter !== undefined ? `; retry after ${retryAfter}s` : ""), {
@@ -330,7 +393,7 @@ function parseBody(text: string, contentType: string | null): unknown {
   }
 }
 
-function errorFromResponse(res: Response, body: unknown, rl: { rateLimit?: RateLimitInfo }): NewsmesisError {
+function errorFromResponse(res: HttpReply, body: unknown, rl: { rateLimit?: RateLimitInfo }): NewsmesisError {
   let code = `HTTP_${res.status}`;
   let message = `Newsmesis returned HTTP ${res.status}`;
   if (isRecord(body)) {

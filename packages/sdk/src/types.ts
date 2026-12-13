@@ -52,6 +52,13 @@ export interface Claim {
   sourceUrls: string[];
 }
 
+/** One entry of a story's update log. */
+export interface StoryUpdate {
+  /** ISO 8601. */
+  at: string;
+  note: string;
+}
+
 /** A full story as returned by the MCP tool `get_story`. */
 export interface Story extends StorySummary {
   kicker?: string;
@@ -64,7 +71,7 @@ export interface Story extends StorySummary {
   factCheck?: { claim: string; verdict: string; verdictLabel: string };
   sources: Source[];
   claims: Claim[];
-  updates: unknown[];
+  updates: StoryUpdate[];
   corrections: number;
 }
 
@@ -128,8 +135,9 @@ export interface ListOptions {
   desk?: Desk;
   /** 1 to 20. Server default is 10. */
   limit?: number;
-  /** Opaque cursor from a previous page. */
+  /** Opaque cursor from a previous page. It only fits the same query and desk. */
   cursor?: string;
+  /** Cancels the call, including a wait for `Retry-After`. The call rejects with `signal.reason`. */
   signal?: AbortSignal;
 }
 
@@ -150,8 +158,10 @@ export interface NewsmesisOptions {
   /** Custom fetch, for tests or proxies. Default: global `fetch`. */
   fetch?: typeof fetch;
   retry?: RetryOptions;
+  /** Longest wait for one complete answer, in milliseconds. Default 30000. 0 disables it. */
+  timeoutMs?: number;
   /** Replaceable sleep, for tests. */
-  sleep?: (ms: number) => Promise<void>;
+  sleep?: (ms: number, signal?: AbortSignal) => Promise<void>;
 }
 
 export interface TokenResponse {

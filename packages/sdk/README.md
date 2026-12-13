@@ -7,6 +7,9 @@ verdict (confirmed, unconfirmed, refuted) on every claim. Read-only, no account 
 npm install newsmesis
 ```
 
+The package is an ES module. `require("newsmesis")` works on Node 20.19, 22.12 and newer; on older versions use
+`await import("newsmesis")`.
+
 ```ts
 import { Newsmesis } from "newsmesis";
 
@@ -27,13 +30,14 @@ for (const claim of story.claims) console.log(claim.statusLabel, claim.text, cla
 
 ## API
 
-- `new Newsmesis({ baseUrl?, accessToken?, fetch?, retry?, sleep? })`
+- `new Newsmesis({ baseUrl?, accessToken?, fetch?, retry?, timeoutMs?, sleep? })`
 - `search(query, { desk?, limit?, cursor? })` returns `{ results, nextCursor, rateLimit }`. `nextCursor` is `null` on the last page or when the server sends none.
 - `searchAll(query, { desk?, limit?, maxPages? })` async iterator over results.
 - `searchStories(query, opts)` keyword search through the MCP tool `search_stories` (adds `total` and `matchMode`).
 - `latest({ desk?, limit?, cursor? })` newest first (MCP `latest_stories`).
 - `getStory(slugOrUrl)` full story: sources, update log, every claim with its verdict (MCP `get_story`).
 - `callTool(name, args)` any tool on the public MCP endpoint, returning `structuredContent`.
+- Every call takes a `signal` (an `AbortSignal`) in its options; `callTool` takes it as the third argument.
 - `Newsmesis.fetchAccessToken({ clientId, clientSecret })` OAuth `client_credentials` token (below).
 - `client.lastRateLimit` rate-limit info from the latest response that carried `RateLimit-*` headers.
 
@@ -41,11 +45,16 @@ Desks: `ai`, `platforms`, `chips`, `startups`, `security`, `policy`. `limit` is 
 
 ## Errors, rate limits, retries
 
-Every failure is a `NewsmesisError` with `status` (HTTP status, 0 for network failures), `code` (`INVALID_QUERY`, `NOT_FOUND`,
-`RATE_LIMITED`, `invalid_token`, `NETWORK_ERROR`, a JSON-RPC code, ...), and for 429s `retryAfterSeconds` and `rateLimit`.
+Every failure is a `NewsmesisError` with `status` (HTTP status, 0 without a complete answer), `code` (`INVALID_QUERY`, `NOT_FOUND`,
+`RATE_LIMITED`, `invalid_token`, `NETWORK_ERROR`, `TIMEOUT`, a JSON-RPC code, ...), and for 429s `retryAfterSeconds` and `rateLimit`.
+The exception is a call you abort yourself: it rejects with `signal.reason`, also while it waits for `Retry-After`.
 A search with no matches returns an empty page, not an error.
 
-The client sends `API-Version: 1`. On HTTP 429 it waits for `Retry-After` and retries, at most `retry.maxRetries` times (default 2)
+A call that has no complete answer after `timeoutMs` (default 30000, per attempt) throws `TIMEOUT`. Set `timeoutMs: 0` to wait forever.
+
+A cursor only fits the query and desk it was issued for; with another one the API answers with an error.
+
+The client sends `API-Version: 1` to `/ask`. On HTTP 429 it waits for `Retry-After` and retries, at most `retry.maxRetries` times (default 2)
 and never longer than `retry.maxWaitMs` per wait (default 10000); a longer wait throws immediately. Set `retry: { maxRetries: 0 }` to
 handle 429s yourself. Servers that do not send `RateLimit-*` headers or cursors are fine: `rateLimit` is `undefined` and a missing
 cursor means the last page.

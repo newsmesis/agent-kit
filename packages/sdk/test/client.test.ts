@@ -118,8 +118,9 @@ describe("MCP tools", () => {
       "content-type": "application/json",
       accept: "application/json, text/event-stream",
       "mcp-protocol-version": "2025-11-25",
-      "api-version": "1",
     });
+    // /mcp does not read API-Version and its CORS preflight refuses it, so a browser could not call it.
+    expect(calls[0]!.headers).not.toHaveProperty("api-version");
     expect(JSON.parse(String(calls[0]!.init.body))).toMatchObject({
       jsonrpc: "2.0",
       method: "tools/call",
@@ -265,6 +266,101 @@ describe("access tokens", () => {
   });
 });
 
+describe("timeouts, cancellation and dropped connections", () => {
+  /** Never answers on its own; rejects the way fetch does when its signal aborts. */
+  const hanging = () =>
+    vi.fn(
+      (_url: unknown, init?: RequestInit) =>
+        new Promise<Response>((_resolve, reject) => init?.signal?.addEventListener("abort", () => reject(init.signal!.reason), { once: true })),
+    ) as unknown as typeof fetch;
+
+  /** Headers arrive, then the body fails. */
+  const brokenBody = (cause: unknown) =>
+    (async () =>
+      new Response(
+        new ReadableStream({
+          start(c) {
+            c.enqueue(new TextEncoder().encode('{"results":['));
+            c.error(cause);
+          },
+        }),
+        { status: 200, headers: { "content-type": "application/json" } },
+      )) as unknown as typeof fetch;
+
+  it("gives up after timeoutMs with code TIMEOUT", async () => {
+    await expect(new Newsmesis({ fetch: hanging(), timeoutMs: 20 }).search("x")).rejects.toMatchObject({
+      name: "NewsmesisError",
+      code: "TIMEOUT",
+      status: 0,
+    });
+  });
+
+  it("the timeout also covers a body that stalls after the headers", async () => {
+    const stalled = (async (_url: unknown, init?: RequestInit) =>
+      new Response(
+        new ReadableStream({
+          start(c) {
+            c.enqueue(new TextEncoder().encode("{"));
+            init?.signal?.addEventListener("abort", () => c.error(init.signal!.reason), { once: true });
+          },
+        }),
+      )) as unknown as typeof fetch;
+    await expect(new Newsmesis({ fetch: stalled, timeoutMs: 20 }).latest()).rejects.toMatchObject({ code: "TIMEOUT", status: 0 });
+  });
+
+  it("wraps a connection dropped while the body is read, and keeps the cause", async () => {
+    const cause = new TypeError("terminated");
+    const err = await new Newsmesis({ fetch: brokenBody(cause) }).search("x").catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(NewsmesisError);
+    expect(err).toMatchObject({ code: "NETWORK_ERROR", status: 0, cause });
+  });
+
+  it("rejects with the caller's reason, whatever it is, and not as a network error", async () => {
+    const custom = new Error("user pressed stop");
+    const controller = new AbortController();
+    const pending = new Newsmesis({ fetch: hanging() }).search("x", { signal: controller.signal });
+    controller.abort(custom);
+    await expect(pending).rejects.toBe(custom);
+
+    const timeout = new Newsmesis({ fetch: hanging() }).getStory("s", { signal: AbortSignal.timeout(10) });
+    await expect(timeout).rejects.toMatchObject({ name: "TimeoutError" });
+
+    const fn = hanging();
+    await expect(new Newsmesis({ fetch: fn }).latest({ signal: AbortSignal.abort() })).rejects.toMatchObject({ name: "AbortError" });
+    expect(fn).not.toHaveBeenCalled();
+  });
+
+  it("aborting during the Retry-After wait stops at once", async () => {
+    const { fn, calls } = mockFetch([new Response("{}", { status: 429, headers: { "retry-after": "5" } })]);
+    const controller = new AbortController();
+    const started = Date.now();
+    const pending = new Newsmesis({ fetch: fn }).search("x", { signal: controller.signal });
+    setTimeout(() => controller.abort(), 20);
+    await expect(pending).rejects.toMatchObject({ name: "AbortError" });
+    expect(Date.now() - started).toBeLessThan(2_000);
+    expect(calls).toHaveLength(1);
+  });
+
+  it("fetchAccessToken reports network failures and timeouts as NewsmesisError", async () => {
+    const down = (async () => {
+      throw new TypeError("fetch failed");
+    }) as unknown as typeof fetch;
+    const credentials = { clientId: "id", clientSecret: "sec" };
+    await expect(Newsmesis.fetchAccessToken({ ...credentials, fetch: down })).rejects.toMatchObject({ name: "NewsmesisError", code: "NETWORK_ERROR" });
+    await expect(Newsmesis.fetchAccessToken({ ...credentials, fetch: hanging(), timeoutMs: 20 })).rejects.toMatchObject({ code: "TIMEOUT" });
+  });
+
+  it("calls a custom fetch without a receiver, as browsers require of window.fetch", async () => {
+    let receiver: unknown = "not called";
+    const picky = function (this: unknown) {
+      receiver = this;
+      return Promise.resolve(json({ results: [] }));
+    } as unknown as typeof fetch;
+    await new Newsmesis({ fetch: picky }).search("x");
+    expect(receiver).toBeUndefined();
+  });
+});
+
 describe("misc", () => {
   it("honours baseUrl and wraps network failures", async () => {
     const fn = vi.fn(async () => {
@@ -280,5 +376,6 @@ describe("misc", () => {
     expect(slugFromUrl("https://newsmesis.com/en/story/abc-def.md")).toBe("abc-def");
     expect(slugFromUrl("https://newsmesis.com/en/story/abc-def/claim/c1")).toBe("abc-def");
     expect(slugFromUrl("abc-def")).toBe("abc-def");
+    expect(slugFromUrl("https://newsmesis.com/en/story/100%-growth")).toBe("100%-growth");
   });
 });
