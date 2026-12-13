@@ -54,6 +54,8 @@ await step("local tool list matches live tools/list", async () => {
     const l = live.find((x) => x.name === t.name);
     assert.deepEqual(l.annotations, t.annotations, `${t.name} annotations`);
     assert.equal(l.description, t.description, `${t.name} description`);
+    assert.deepEqual(l.inputSchema, t.inputSchema, `${t.name} inputSchema`);
+    assert.deepEqual(l.outputSchema, t.outputSchema, `${t.name} outputSchema`);
   }
 });
 

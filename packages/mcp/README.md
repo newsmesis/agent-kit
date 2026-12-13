@@ -9,7 +9,8 @@ MCP Registry name: `com.newsmesis/news`.
 
 ## Tools
 
-Same names, schemas and annotations as the remote server (all `readOnlyHint: true`):
+Same names, input schemas and annotations as the remote server (all `readOnlyHint: true`). The output schemas also accept fields that
+the API adds later, so an installed version keeps working:
 
 | Tool | Does |
 | ---- | ---- |

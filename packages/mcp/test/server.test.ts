@@ -1,8 +1,9 @@
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { Newsmesis } from "newsmesis";
+import { readFileSync } from "node:fs";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { createServer } from "../src/server.js";
+import { SERVER_VERSION, createServer } from "../src/server.js";
 import { TOOLS } from "../src/tools.js";
 
 const json = (body: unknown) => new Response(JSON.stringify(body), { status: 200, headers: { "content-type": "application/json" } });
@@ -72,6 +73,33 @@ describe("newsmesis-mcp server", () => {
       expect(res.isError, `${name} ${JSON.stringify(args)}`).toBe(true);
     }
     expect(fetchFn).not.toHaveBeenCalled();
+  });
+
+  it("a field the live API adds later does not break clients that check the output schema", async () => {
+    const payload = { desk: null, total: 0, results: [], nextCursor: null, addedLater: true };
+    const client = await connect(vi.fn(async () => rpc(payload).clone()) as unknown as typeof fetch);
+    await client.listTools(); // from here on the client validates results against the listed schemas
+    expect((await client.callTool({ name: "latest_stories", arguments: {} })).structuredContent).toEqual(payload);
+  });
+
+  it("cancelling a call aborts the upstream request", async () => {
+    let upstream: AbortSignal | undefined;
+    const fetchFn = vi.fn((_url: unknown, init: RequestInit) => {
+      upstream = init.signal!;
+      return new Promise<Response>((_resolve, reject) => upstream!.addEventListener("abort", () => reject(upstream!.reason), { once: true }));
+    });
+    const client = await connect(fetchFn as unknown as typeof fetch);
+    const controller = new AbortController();
+    const call = client.callTool({ name: "latest_stories", arguments: {} }, undefined, { signal: controller.signal });
+    await vi.waitFor(() => expect(fetchFn).toHaveBeenCalled());
+    controller.abort();
+    await expect(call).rejects.toThrow();
+    await vi.waitFor(() => expect(upstream!.aborted).toBe(true));
+  });
+
+  it("reports the version of the package it ships in", () => {
+    const pkg = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8")) as { version: string };
+    expect(SERVER_VERSION).toBe(pkg.version);
   });
 
   it("turns an upstream not-found into an isError tool result", async () => {

@@ -1,6 +1,6 @@
-// Tool definitions copied from the live server's tools/list (https://newsmesis.com/mcp), 2026-12-06,
-// plus the optional `cursor` input and `nextCursor` output that the pagination contract adds.
-// Keep in sync with the live server: scripts/smoke.mjs compares names and annotations.
+// Tool definitions copied from the live server's tools/list (https://newsmesis.com/mcp), API version 1.1.0, 2026-12-13.
+// `execution` is left out: "forbidden" is the protocol default.
+// Keep in sync with the live server: scripts/smoke.mjs compares descriptions, annotations and both schemas.
 
 export interface ToolDefinition {
   name: string;
@@ -15,7 +15,7 @@ export const TOOLS: ToolDefinition[] = [
   {
     "name": "search_stories",
     "title": "Search verified tech stories",
-    "description": "Search Newsmesis's published, verified Silicon Valley tech stories by keyword. Returns up to `limit` story summaries (title, standfirst, desk, dates, confidence, claim counts by verdict, canonical and Markdown URLs) plus the total number of matches. Every term must appear in a story; headline matches rank first, then the newest. Questions work too: function words are ignored, and when no story has every term the stories matching the most terms come back with matchMode \"partial\". Use it to find coverage of a company, product, person or event, then call get_story with a result's slug for the full text, sources and claim verdicts.",
+    "description": "Search Newsmesis's published, verified Silicon Valley tech stories by keyword. Returns up to `limit` story summaries (title, standfirst, desk, dates, confidence, claim counts by verdict, canonical and Markdown URLs) plus the total number of matches and a nextCursor to pass back as `cursor` for the next page (null on the last page). Every term must appear in a story; headline matches rank first, then the newest. Questions work too: function words are ignored, and when no story has every term the stories matching the most terms come back with matchMode \"partial\". Use it to find coverage of a company, product, person or event, then call get_story with a result's slug for the full text, sources and claim verdicts.",
     "inputSchema": {
       "$schema": "http://json-schema.org/draft-07/schema#",
       "type": "object",
@@ -46,10 +46,9 @@ export const TOOLS: ToolDefinition[] = [
           ]
         },
         "cursor": {
+          "description": "Opaque cursor from a previous result's nextCursor, to fetch the next page of the same query. Omit for the first page.",
           "type": "string",
-          "minLength": 1,
-          "maxLength": 500,
-          "description": "Opaque cursor from a previous result's nextCursor, to fetch the next page."
+          "maxLength": 512
         }
       },
       "required": [
@@ -243,14 +242,10 @@ export const TOOLS: ToolDefinition[] = [
           }
         },
         "nextCursor": {
-          "description": "Pass as cursor to fetch the next page; absent or null on the last page.",
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
+          "description": "Pass as `cursor` to get the next page of the same query; null on the last page.",
+          "type": [
+            "string",
+            "null"
           ]
         }
       },
@@ -259,7 +254,8 @@ export const TOOLS: ToolDefinition[] = [
         "desk",
         "total",
         "matchMode",
-        "results"
+        "results",
+        "nextCursor"
       ],
       "additionalProperties": false
     }
@@ -267,7 +263,7 @@ export const TOOLS: ToolDefinition[] = [
   {
     "name": "latest_stories",
     "title": "Latest verified tech stories",
-    "description": "List the newest published Newsmesis stories, newest first, optionally on one desk. Returns story summaries (title, standfirst, desk, dates, confidence, claim counts by verdict, canonical and Markdown URLs) and how many stories the desk or wire holds. Use it for \"what is new in tech\" or to browse one beat; use search_stories to find a specific topic, and get_story for a story's full text.",
+    "description": "List the newest published Newsmesis stories, newest first, optionally on one desk. Returns story summaries (title, standfirst, desk, dates, confidence, claim counts by verdict, canonical and Markdown URLs) and how many stories the desk or wire holds, plus a nextCursor to pass back as `cursor` for the next page (null on the last page). Use it for \"what is new in tech\" or to browse one beat; use search_stories to find a specific topic, and get_story for a story's full text.",
     "inputSchema": {
       "$schema": "http://json-schema.org/draft-07/schema#",
       "type": "object",
@@ -292,10 +288,9 @@ export const TOOLS: ToolDefinition[] = [
           ]
         },
         "cursor": {
+          "description": "Opaque cursor from a previous result's nextCursor, to fetch the next page of the same query. Omit for the first page.",
           "type": "string",
-          "minLength": 1,
-          "maxLength": 500,
-          "description": "Opaque cursor from a previous result's nextCursor, to fetch the next page."
+          "maxLength": 512
         }
       }
     },
@@ -475,21 +470,18 @@ export const TOOLS: ToolDefinition[] = [
           }
         },
         "nextCursor": {
-          "description": "Pass as cursor to fetch the next page; absent or null on the last page.",
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
+          "description": "Pass as `cursor` to get the next page of the same query; null on the last page.",
+          "type": [
+            "string",
+            "null"
           ]
         }
       },
       "required": [
         "desk",
         "total",
-        "results"
+        "results",
+        "nextCursor"
       ],
       "additionalProperties": false
     }
