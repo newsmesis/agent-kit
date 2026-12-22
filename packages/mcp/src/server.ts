@@ -6,7 +6,7 @@ import { TOOLS } from "./tools.js";
 import type { ToolDefinition } from "./tools.js";
 
 export const SERVER_NAME = "com.newsmesis/news";
-export const SERVER_VERSION = "0.1.0";
+export const SERVER_VERSION = "0.2.0";
 
 export const INSTRUCTIONS =
   "Read-only access to Newsmesis, a newsroom that publishes verified Silicon Valley tech stories (AI, platforms, chips, startups, security, policy) with a verdict on every claim. " +

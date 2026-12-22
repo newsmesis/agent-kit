@@ -1,6 +1,6 @@
 {
   "name": "newsmesis-cli",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Command-line client for Newsmesis: search, browse and read verified Silicon Valley tech news with per-claim verdicts.",
   "keywords": ["newsmesis", "cli", "news", "tech-news", "fact-check", "mcp", "ai-agents"],
   "homepage": "https://newsmesis.com/en/developers",
@@ -20,5 +20,5 @@
   "engines": { "node": ">=20" },
   "publishConfig": { "access": "public" },
   "scripts": { "build": "tsc -b" },
-  "dependencies": { "newsmesis": "^0.1.0" }
+  "dependencies": { "newsmesis": "^0.2.0" }
 }
