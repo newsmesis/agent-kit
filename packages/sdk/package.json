@@ -1,6 +1,6 @@
 {
   "name": "newsmesis",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Zero-dependency TypeScript client for the Newsmesis public API: verified Silicon Valley tech news with per-claim verdicts.",
   "keywords": ["newsmesis", "news", "tech-news", "api", "sdk", "nlweb", "mcp", "fact-check", "ai-agents"],
   "homepage": "https://newsmesis.com/en/developers",

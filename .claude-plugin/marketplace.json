@@ -7,7 +7,7 @@
       "name": "newsmesis",
       "source": "./",
       "description": "Verified Silicon Valley tech news with per-claim verdicts: four skills and the Newsmesis MCP servers.",
-      "version": "0.1.0",
+      "version": "0.2.0",
       "homepage": "https://newsmesis.com/en/developers",
       "license": "MIT",
       "keywords": ["news", "tech-news", "fact-check", "mcp"]

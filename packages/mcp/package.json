@@ -1,6 +1,6 @@
 {
   "name": "newsmesis-mcp",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "mcpName": "com.newsmesis/news",
   "description": "Local stdio MCP server for Newsmesis: search, list and read verified Silicon Valley tech news with per-claim verdicts.",
   "keywords": ["mcp", "model-context-protocol", "mcp-server", "newsmesis", "news", "tech-news", "fact-check", "ai-agents"],
@@ -23,6 +23,6 @@
   "scripts": { "build": "tsc -b" },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.32.2",
-    "newsmesis": "^0.1.0"
+    "newsmesis": "^0.2.0"
   }
 }
