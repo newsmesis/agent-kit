@@ -25,6 +25,10 @@ jobs:
       - run: npm run build
       - run: npm test
       - run: npm run lint
-      - name: Pack dry run
+      - name: Pack without a prior build
         run: |
-          for p in sdk cli mcp; do npm pack --dry-run --workspace packages/$p; done
+          for p in sdk cli mcp; do
+            rm -rf packages/$p/dist
+            npm pack --dry-run --workspace packages/$p 2>&1 | tee pack.log
+            grep -q 'dist/.*\.js' pack.log
+          done

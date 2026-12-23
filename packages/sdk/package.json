@@ -19,5 +19,5 @@
   "files": ["dist", "README.md", "LICENSE"],
   "engines": { "node": ">=20" },
   "publishConfig": { "access": "public" },
-  "scripts": { "build": "tsc -b" }
+  "scripts": { "build": "tsc -b", "prepack": "tsc -b --force" }
 }

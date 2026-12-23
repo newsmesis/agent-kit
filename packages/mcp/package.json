@@ -20,7 +20,7 @@
   "files": ["dist", "README.md", "LICENSE"],
   "engines": { "node": ">=20" },
   "publishConfig": { "access": "public" },
-  "scripts": { "build": "tsc -b" },
+  "scripts": { "build": "tsc -b", "prepack": "tsc -b --force" },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.32.2",
     "newsmesis": "^0.2.0"
